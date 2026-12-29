@@ -1,0 +1,6 @@
+{
+  "name": "Dramaku - Platform Streaming & Cerita Drama",
+  "description": "Aplikasi streaming drama pendek, K-Drama, C-Drama, dan sinetron viral dengan pemutar video interaktif, komentar barrage, dan daftar putar episode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

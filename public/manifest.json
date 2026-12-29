@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Dramaku - Platform Streaming & Cerita Drama",
+  "short_name": "Dramaku",
+  "description": "Streaming drama pendek viral, K-Drama, C-Drama, dan sinetron modern dengan sistem reward penonton, royalti penulis, dan pembayaran e-wallet.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#e11d48",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

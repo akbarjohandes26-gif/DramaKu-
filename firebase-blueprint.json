@@ -1,0 +1,563 @@
+{
+  "entities": {
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Allowlist entry granting platform owner/admin access.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Admin email address."
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["email", "grantedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile synced with Firebase Auth.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "activeRole": {
+          "type": "string",
+          "enum": ["viewer", "creator", "owner"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "activeRole", "createdAt", "updatedAt"]
+    },
+    "UserState": {
+      "title": "UserState",
+      "description": "Private user wallet balances, coins, watchlist, liked dramas, unlocked episodes, and recent watch history.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "coins": {
+          "type": "number"
+        },
+        "viewerBalanceRp": {
+          "type": "number"
+        },
+        "creatorBalanceRp": {
+          "type": "number"
+        },
+        "watchlist": {
+          "type": "array",
+          "description": "Bounded list of watchlisted drama IDs (max 100)."
+        },
+        "likedDramas": {
+          "type": "array",
+          "description": "Bounded list of liked drama IDs (max 200)."
+        },
+        "unlockedEpisodes": {
+          "type": "array",
+          "description": "Bounded list of unlocked episode IDs (max 300)."
+        },
+        "recentHistory": {
+          "type": "array",
+          "description": "Bounded list of recent watch history objects (max 50)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "coins",
+        "viewerBalanceRp",
+        "creatorBalanceRp",
+        "watchlist",
+        "likedDramas",
+        "unlockedEpisodes",
+        "recentHistory",
+        "updatedAt"
+      ]
+    },
+    "DramaRecord": {
+      "title": "DramaRecord",
+      "description": "Cloud-synced drama series metadata uploaded by creators.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "tagline": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "synopsis": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "category": {
+          "type": "string",
+          "enum": ["short_vertical", "kdrama", "cdrama", "indonesia"]
+        },
+        "genres": {
+          "type": "array",
+          "description": "1 to 3 drama genre strings."
+        },
+        "posterUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "backdropUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Tamat", "On-going", "Baru"]
+        },
+        "releaseYear": {
+          "type": "number"
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerName",
+        "title",
+        "tagline",
+        "synopsis",
+        "category",
+        "genres",
+        "posterUrl",
+        "backdropUrl",
+        "status",
+        "releaseYear",
+        "country",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EpisodeRecord": {
+      "title": "EpisodeRecord",
+      "description": "Episode metadata stored under a parent drama document.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dramaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "episodeNumber": {
+          "type": "number"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "thumbnail": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "videoUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "isLocalOnly": {
+          "type": "boolean"
+        },
+        "isVip": {
+          "type": "boolean"
+        },
+        "costCoins": {
+          "type": "number"
+        },
+        "synopsis": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "dramaId",
+        "ownerId",
+        "episodeNumber",
+        "title",
+        "duration",
+        "durationSec",
+        "thumbnail",
+        "videoUrl",
+        "isLocalOnly",
+        "isVip",
+        "costCoins",
+        "synopsis",
+        "createdAt"
+      ]
+    },
+    "WithdrawalRecord": {
+      "title": "WithdrawalRecord",
+      "description": "Cloud-persisted payout request to Indonesian e-wallet or bank.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["viewer", "creator", "owner"]
+        },
+        "amountRp": {
+          "type": "number"
+        },
+        "methodType": {
+          "type": "string",
+          "enum": ["ewallet", "bank"]
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[0-9\\-]+$"
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Diproses", "Berhasil Ditransfer", "Ditolak"]
+        },
+        "receiptNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "role",
+        "amountRp",
+        "methodType",
+        "provider",
+        "accountNumber",
+        "accountName",
+        "status",
+        "receiptNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UpdateSettings": {
+      "title": "UpdateSettings",
+      "description": "Global periodic app update configuration managed by platform owner.",
+      "type": "object",
+      "properties": {
+        "autoUpdateEnabled": {
+          "type": "boolean"
+        },
+        "frequency": {
+          "type": "string",
+          "enum": ["harian", "mingguan", "dwimingguan", "bulanan", "manual"]
+        },
+        "preferredTime": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$"
+        },
+        "preferredDay": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["production", "beta", "internal"]
+        },
+        "rolloutPercent": {
+          "type": "number"
+        },
+        "requireForceUpdate": {
+          "type": "boolean"
+        },
+        "notifyUsers": {
+          "type": "boolean"
+        },
+        "activeVersion": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 20,
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "lastCheckedAt": {
+          "type": "number"
+        },
+        "nextScheduledAt": {
+          "type": "number"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "autoUpdateEnabled",
+        "frequency",
+        "preferredTime",
+        "preferredDay",
+        "channel",
+        "rolloutPercent",
+        "requireForceUpdate",
+        "notifyUsers",
+        "activeVersion",
+        "lastCheckedAt",
+        "nextScheduledAt",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "AppRelease": {
+      "title": "AppRelease",
+      "description": "Published, scheduled, or archived Dramaku application release.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 20,
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "buildNumber": {
+          "type": "number"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "releaseType": {
+          "type": "string",
+          "enum": ["patch", "minor", "major"]
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["production", "beta", "internal"]
+        },
+        "rolloutPercent": {
+          "type": "number"
+        },
+        "releasedAt": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Aktif", "Terjadwal", "Diarsipkan"]
+        },
+        "mandatory": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "buildNumber",
+        "title",
+        "notes",
+        "releaseType",
+        "channel",
+        "rolloutPercent",
+        "releasedAt",
+        "status",
+        "mandatory",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Allowlist of platform administrators."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles (PII restricted to owner or admin)."
+    },
+    "/userStates/{userId}": {
+      "schema": { "$ref": "#/entities/UserState" },
+      "description": "Private synced wallet, coins, watchlist, likes, unlocked episodes, and history per user."
+    },
+    "/dramas/{dramaId}": {
+      "schema": { "$ref": "#/entities/DramaRecord" },
+      "description": "Cloud catalog metadata for creator-uploaded drama series."
+    },
+    "/dramas/{dramaId}/episodes/{episodeId}": {
+      "schema": { "$ref": "#/entities/EpisodeRecord" },
+      "description": "Episode metadata subcollection linked to parent drama document."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRecord" },
+      "description": "Payout withdrawal records scoped to requesting user or admin."
+    },
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/UpdateSettings" },
+      "description": "Global periodic app update settings (read by signed-in users, write by admin only)."
+    },
+    "/appReleases/{releaseId}": {
+      "schema": { "$ref": "#/entities/AppRelease" },
+      "description": "Published, scheduled, and archived app release records (write by admin only)."
+    }
+  }
+}

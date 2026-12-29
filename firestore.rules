@@ -1,0 +1,739 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===== Global Primitives =====
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'akbarjohandes@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isHttpUrlOrEmpty(val, maxLen) {
+      return val is string && val.size() <= maxLen && (
+        val.size() == 0 || val.matches('^https?://.+')
+      );
+    }
+
+    function isValidStringList(listVal, minLen, maxLen) {
+      return listVal is list &&
+        listVal.size() >= minLen &&
+        listVal.size() <= maxLen &&
+        (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidHistoryList(listVal) {
+      return listVal is list &&
+        listVal.size() <= 50 &&
+        (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    // ===== Validation Blueprints =====
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'activeRole', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'activeRole', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        (!('photoURL' in data) || isHttpUrlOrEmpty(data.photoURL, 500)) &&
+        data.activeRole is string && data.activeRole in ['viewer', 'creator', 'owner'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserState(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'coins', 'viewerBalanceRp', 'creatorBalanceRp',
+          'watchlist', 'likedDramas', 'unlockedEpisodes', 'recentHistory', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'coins', 'viewerBalanceRp', 'creatorBalanceRp',
+          'watchlist', 'likedDramas', 'unlockedEpisodes', 'recentHistory', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+        data.coins is number && data.coins >= 0 && data.coins <= 10000000 &&
+        data.viewerBalanceRp is number && data.viewerBalanceRp >= 0 && data.viewerBalanceRp <= 1000000000 &&
+        data.creatorBalanceRp is number && data.creatorBalanceRp >= 0 && data.creatorBalanceRp <= 1000000000 &&
+        isValidStringList(data.watchlist, 0, 100) &&
+        isValidStringList(data.likedDramas, 0, 200) &&
+        isValidStringList(data.unlockedEpisodes, 0, 300) &&
+        isValidHistoryList(data.recentHistory) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDrama(data, dramaId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'ownerName', 'title', 'tagline', 'synopsis',
+          'category', 'genres', 'posterUrl', 'backdropUrl', 'status',
+          'releaseYear', 'country', 'isPublic', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'title', 'tagline', 'synopsis',
+          'category', 'genres', 'posterUrl', 'backdropUrl', 'status',
+          'releaseYear', 'country', 'isPublic', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == dramaId && isValidId(data.id) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.tagline is string && data.tagline.size() <= 220 &&
+        data.synopsis is string && data.synopsis.size() >= 1 && data.synopsis.size() <= 2000 &&
+        data.category is string && data.category in ['short_vertical', 'kdrama', 'cdrama', 'indonesia'] &&
+        isValidStringList(data.genres, 1, 3) &&
+        isHttpUrlOrEmpty(data.posterUrl, 500) &&
+        isHttpUrlOrEmpty(data.backdropUrl, 500) &&
+        data.status is string && data.status in ['Tamat', 'On-going', 'Baru'] &&
+        data.releaseYear is number && data.releaseYear >= 2000 && data.releaseYear <= 2100 &&
+        data.country is string && data.country.size() >= 1 && data.country.size() <= 80 &&
+        data.isPublic is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEpisode(data, dramaId, episodeId) {
+      return data.keys().hasAll([
+          'id', 'dramaId', 'ownerId', 'episodeNumber', 'title', 'duration',
+          'durationSec', 'thumbnail', 'videoUrl', 'isLocalOnly', 'isVip',
+          'costCoins', 'synopsis', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'dramaId', 'ownerId', 'episodeNumber', 'title', 'duration',
+          'durationSec', 'thumbnail', 'videoUrl', 'isLocalOnly', 'isVip',
+          'costCoins', 'synopsis', 'createdAt'
+        ]) &&
+        data.id is string && data.id == episodeId && isValidId(data.id) &&
+        data.dramaId is string && data.dramaId == dramaId && isValidId(data.dramaId) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.episodeNumber is number && data.episodeNumber >= 1 && data.episodeNumber <= 500 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.duration is string && data.duration.size() >= 1 && data.duration.size() <= 16 &&
+        data.durationSec is number && data.durationSec >= 1 && data.durationSec <= 36000 &&
+        isHttpUrlOrEmpty(data.thumbnail, 500) &&
+        isHttpUrlOrEmpty(data.videoUrl, 1000) &&
+        data.isLocalOnly is bool &&
+        data.isVip is bool &&
+        data.costCoins is number && data.costCoins >= 0 && data.costCoins <= 500 &&
+        data.synopsis is string && data.synopsis.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWithdrawal(data, withdrawalId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'role', 'amountRp', 'methodType', 'provider',
+          'accountNumber', 'accountName', 'status', 'receiptNumber', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'role', 'amountRp', 'methodType', 'provider',
+          'accountNumber', 'accountName', 'status', 'receiptNumber', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == withdrawalId && isValidId(data.id) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.role is string && data.role in ['viewer', 'creator', 'owner'] &&
+        data.amountRp is number && data.amountRp >= 10000 && data.amountRp <= 500000000 &&
+        data.methodType is string && data.methodType in ['ewallet', 'bank'] &&
+        data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40 &&
+        data.accountNumber is string && data.accountNumber.size() >= 6 && data.accountNumber.size() <= 32 &&
+        data.accountNumber.matches('^[0-9\\-]+$') &&
+        data.accountName is string && data.accountName.size() >= 2 && data.accountName.size() <= 100 &&
+        data.status is string && data.status in ['Diproses', 'Berhasil Ditransfer', 'Ditolak'] &&
+        data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 64 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUpdateSettings(data) {
+      return data.keys().hasAll([
+          'autoUpdateEnabled', 'frequency', 'preferredTime', 'preferredDay',
+          'channel', 'rolloutPercent', 'requireForceUpdate', 'notifyUsers',
+          'activeVersion', 'lastCheckedAt', 'nextScheduledAt', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'autoUpdateEnabled', 'frequency', 'preferredTime', 'preferredDay',
+          'channel', 'rolloutPercent', 'requireForceUpdate', 'notifyUsers',
+          'activeVersion', 'lastCheckedAt', 'nextScheduledAt', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.autoUpdateEnabled is bool &&
+        data.frequency is string && data.frequency in ['harian', 'mingguan', 'dwimingguan', 'bulanan', 'manual'] &&
+        data.preferredTime is string && data.preferredTime.matches('^[0-2][0-9]:[0-5][0-9]$') &&
+        data.preferredDay is string && data.preferredDay.size() >= 1 && data.preferredDay.size() <= 20 &&
+        data.channel is string && data.channel in ['production', 'beta', 'internal'] &&
+        data.rolloutPercent is number && data.rolloutPercent >= 10 && data.rolloutPercent <= 100 &&
+        data.requireForceUpdate is bool &&
+        data.notifyUsers is bool &&
+        data.activeVersion is string && data.activeVersion.size() >= 5 && data.activeVersion.size() <= 20 &&
+        data.activeVersion.matches('^\\d+\\.\\d+\\.\\d+$') &&
+        data.lastCheckedAt is number && data.lastCheckedAt >= 0 &&
+        data.nextScheduledAt is number && data.nextScheduledAt >= 0 &&
+        data.updatedBy is string && data.updatedBy == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppRelease(data, releaseId) {
+      return data.keys().hasAll([
+          'id', 'version', 'buildNumber', 'title', 'notes', 'releaseType',
+          'channel', 'rolloutPercent', 'releasedAt', 'status', 'mandatory',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'version', 'buildNumber', 'title', 'notes', 'releaseType',
+          'channel', 'rolloutPercent', 'releasedAt', 'status', 'mandatory',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == releaseId && isValidId(data.id) &&
+        data.version is string && data.version.size() >= 5 && data.version.size() <= 20 &&
+        data.version.matches('^\\d+\\.\\d+\\.\\d+$') &&
+        data.buildNumber is number && data.buildNumber >= 1 && data.buildNumber <= 1000000 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.notes is string && data.notes.size() >= 1 && data.notes.size() <= 1000 &&
+        data.releaseType is string && data.releaseType in ['patch', 'minor', 'major'] &&
+        data.channel is string && data.channel in ['production', 'beta', 'internal'] &&
+        data.rolloutPercent is number && data.rolloutPercent >= 10 && data.rolloutPercent <= 100 &&
+        data.releasedAt is number && data.releasedAt >= 0 &&
+        data.status is string && data.status in ['Aktif', 'Terjadwal', 'Diarsipkan'] &&
+        data.mandatory is bool &&
+        data.createdBy is string && isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentConfig(data) {
+      return data.keys().hasAll([
+          'activeGateway', 'settlementBank', 'settlementAccountNumber', 'settlementAccountName',
+          'enabledEWallets', 'qrisImageUrl', 'confirmationWhatsapp',
+          'playBillingEnabled', 'midtransEnabled', 'xenditEnabled', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'activeGateway', 'settlementBank', 'settlementAccountNumber', 'settlementAccountName',
+          'enabledEWallets', 'qrisImageUrl', 'confirmationWhatsapp',
+          'playBillingEnabled', 'midtransEnabled', 'xenditEnabled', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.activeGateway is string && data.activeGateway in ['manual_seabank', 'midtrans', 'xendit', 'play_billing'] &&
+        data.settlementBank is string && data.settlementBank in ['BCA', 'Mandiri', 'BRI', 'BNI', 'Bank Jago', 'SeaBank'] &&
+        data.settlementAccountNumber is string && data.settlementAccountNumber.size() >= 6 && data.settlementAccountNumber.size() <= 32 &&
+        data.settlementAccountNumber.matches('^[0-9\\-]+$') &&
+        data.settlementAccountName is string && data.settlementAccountName.size() >= 2 && data.settlementAccountName.size() <= 100 &&
+        isValidStringList(data.enabledEWallets, 0, 8) &&
+        isHttpUrlOrEmpty(data.qrisImageUrl, 500) &&
+        data.confirmationWhatsapp is string && data.confirmationWhatsapp.size() <= 24 &&
+        data.confirmationWhatsapp.matches('^[0-9+\\-\\s]*$') &&
+        data.playBillingEnabled is bool &&
+        data.midtransEnabled is bool &&
+        data.xenditEnabled is bool &&
+        data.updatedBy is string && data.updatedBy == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrderPackagePair(packageId, amountRp, coins, bonusCoins) {
+      return (packageId == 'sku_coins_100' && amountRp == 15000 && coins == 100 && bonusCoins == 0) ||
+        (packageId == 'sku_coins_350' && amountRp == 49000 && coins == 350 && bonusCoins == 50) ||
+        (packageId == 'sku_coins_800' && amountRp == 99000 && coins == 800 && bonusCoins == 150) ||
+        (packageId == 'sku_vip_monthly' && amountRp == 79000 && coins == 1200 && bonusCoins == 300);
+    }
+
+    function isValidPaymentOrder(data, orderId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userEmail', 'userName', 'packageId', 'playStoreSku',
+          'coins', 'bonusCoins', 'amountRp', 'uniqueCode', 'totalPayRp',
+          'channel', 'paymentMethodLabel', 'status',
+          'settlementBank', 'settlementAccountNumber', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'userName', 'packageId', 'playStoreSku',
+          'coins', 'bonusCoins', 'amountRp', 'uniqueCode', 'totalPayRp',
+          'channel', 'paymentMethodLabel', 'status',
+          'settlementBank', 'settlementAccountNumber',
+          'externalOrderId', 'redirectUrl', 'proofReference', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id == orderId && isValidId(data.id) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 254 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        data.packageId is string &&
+        data.playStoreSku is string && data.playStoreSku.size() >= 3 && data.playStoreSku.size() <= 80 &&
+        data.coins is number && data.bonusCoins is number && data.amountRp is number &&
+        isValidOrderPackagePair(data.packageId, data.amountRp, data.coins, data.bonusCoins) &&
+        data.uniqueCode is number && data.uniqueCode >= 0 && data.uniqueCode <= 999 &&
+        data.totalPayRp is number && data.totalPayRp == data.amountRp + data.uniqueCode &&
+        data.channel is string && data.channel in ['seabank_transfer', 'ewallet_direct', 'midtrans', 'xendit', 'play_billing'] &&
+        data.paymentMethodLabel is string && data.paymentMethodLabel.size() >= 1 && data.paymentMethodLabel.size() <= 100 &&
+        data.status is string && data.status in ['Menunggu Pembayaran', 'Menunggu Verifikasi', 'Berhasil Dibayar', 'Ditolak', 'Kedaluwarsa'] &&
+        data.settlementBank is string && data.settlementBank.size() >= 2 && data.settlementBank.size() <= 40 &&
+        data.settlementAccountNumber is string && data.settlementAccountNumber.size() >= 6 && data.settlementAccountNumber.size() <= 32 &&
+        data.settlementAccountNumber.matches('^[0-9\\-]+$') &&
+        (!('externalOrderId' in data) || (data.externalOrderId is string && data.externalOrderId.size() <= 120)) &&
+        (!('redirectUrl' in data) || isHttpUrlOrEmpty(data.redirectUrl, 500)) &&
+        (!('proofReference' in data) || (data.proofReference is string && data.proofReference.size() <= 160)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 240)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserMissions(data, userId) {
+      return data.keys().hasAll(['ownerId', 'watchedCount', 'claimedMissionIds', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'watchedCount', 'claimedMissionIds', 'completedMissionIds', 'lastCheckInDate', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId) &&
+        data.watchedCount is number && data.watchedCount >= 0 && data.watchedCount <= 100000 &&
+        isValidStringList(data.claimedMissionIds, 0, 50) &&
+        (!('completedMissionIds' in data) || isValidStringList(data.completedMissionIds, 0, 50)) &&
+        (!('lastCheckInDate' in data) || (data.lastCheckInDate is string && data.lastCheckInDate.size() <= 16)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOperatingCashEntry(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'type', 'category', 'title', 'amountRp', 'dateIso', 'createdBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'type', 'category', 'title', 'amountRp', 'note', 'dateIso', 'createdBy', 'createdAt'
+        ]) &&
+        data.id is string && data.id == entryId && isValidId(data.id) &&
+        data.type is string && data.type in ['capital_in', 'expense'] &&
+        data.category is string && data.category in [
+          'modal_awal', 'topup_modal', 'domain_hosting', 'server_storage', 'promosi', 'operasional', 'lainnya'
+        ] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.amountRp is number && data.amountRp >= 100 && data.amountRp <= 1000000000 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+        data.dateIso is string && data.dateIso.size() == 10 &&
+        data.dateIso.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.createdBy is string && data.createdBy == request.auth.uid &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCreatorTip(data, tipId) {
+      return data.keys().hasAll(['id', 'fromUserId', 'dramaId', 'dramaTitle', 'amountRp', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'fromUserId', 'dramaId', 'dramaTitle', 'amountRp', 'createdAt']) &&
+        data.id is string && data.id == tipId && isValidId(data.id) &&
+        data.fromUserId is string && isValidId(data.fromUserId) &&
+        data.dramaId is string && isValidId(data.dramaId) &&
+        data.dramaTitle is string && data.dramaTitle.size() >= 1 && data.dramaTitle.size() <= 140 &&
+        data.amountRp is number && data.amountRp >= 1000 && data.amountRp <= 10000000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCreatorRoyalty(data, dramaId) {
+      return data.keys().hasAll([
+          'dramaId', 'dramaTitle', 'ownerId', 'episodesUnlocked',
+          'totalViews', 'royaltyEarnedRp', 'tipsEarnedRp', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'dramaId', 'dramaTitle', 'ownerId', 'episodesUnlocked',
+          'totalViews', 'royaltyEarnedRp', 'tipsEarnedRp', 'updatedAt'
+        ]) &&
+        data.dramaId is string && data.dramaId == dramaId && isValidId(data.dramaId) &&
+        data.dramaTitle is string && data.dramaTitle.size() >= 1 && data.dramaTitle.size() <= 140 &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.episodesUnlocked is number && data.episodesUnlocked >= 0 && data.episodesUnlocked <= 10000000 &&
+        data.totalViews is number && data.totalViews >= 0 && data.totalViews <= 100000000 &&
+        data.royaltyEarnedRp is number && data.royaltyEarnedRp >= 0 && data.royaltyEarnedRp <= 1000000000 &&
+        data.tipsEarnedRp is number && data.tipsEarnedRp >= 0 && data.tipsEarnedRp <= 1000000000 &&
+        data.updatedAt is timestamp;
+    }
+
+    // ===== 1. /admins/{uid} =====
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ===== 2. /users/{userId} (PII strictly restricted to owner or admin) =====
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().activeRole in ['viewer', 'creator'] || isAdmin());
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().activeRole in ['viewer', 'creator'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'activeRole', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // ===== 3. /userStates/{userId} (Private wallet & watch state) =====
+    match /userStates/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserState(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserState(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'coins', 'viewerBalanceRp', 'creatorBalanceRp',
+              'watchlist', 'likedDramas', 'unlockedEpisodes', 'recentHistory', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // ===== 4. /dramas/{dramaId} (Shared creator catalog metadata) =====
+    match /dramas/{dramaId} {
+      allow get: if isSignedIn() && isValidId(dramaId) && (
+        existing().isPublic == true ||
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().isPublic == true ||
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(dramaId) &&
+        isValidDrama(incoming(), dramaId) &&
+        incoming().ownerId == request.auth.uid &&
+        (incoming().isPublic == false || isAdmin()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(dramaId) &&
+        isValidDrama(incoming(), dramaId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().isPublic == existing().isPublic &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'tagline', 'synopsis', 'category', 'genres',
+              'posterUrl', 'backdropUrl', 'status', 'country', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerified() && isValidId(dramaId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      // ===== 4a. /dramas/{dramaId}/episodes/{episodeId} (Master Gate) =====
+      match /episodes/{episodeId} {
+        allow get: if isSignedIn() && isValidId(dramaId) && isValidId(episodeId) && (
+          exists(/databases/$(database)/documents/dramas/$(dramaId)) && (
+            get(/databases/$(database)/documents/dramas/$(dramaId)).data.isPublic == true ||
+            get(/databases/$(database)/documents/dramas/$(dramaId)).data.ownerId == request.auth.uid ||
+            isAdmin()
+          )
+        );
+        allow list: if isSignedIn() && isValidId(dramaId) && (
+          exists(/databases/$(database)/documents/dramas/$(dramaId)) && (
+            get(/databases/$(database)/documents/dramas/$(dramaId)).data.isPublic == true ||
+            get(/databases/$(database)/documents/dramas/$(dramaId)).data.ownerId == request.auth.uid ||
+            isAdmin()
+          )
+        );
+        allow create: if isVerified() &&
+          isValidId(dramaId) &&
+          isValidId(episodeId) &&
+          isValidEpisode(incoming(), dramaId, episodeId) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/dramas/$(dramaId)) && (
+            get(/databases/$(database)/documents/dramas/$(dramaId)).data.ownerId == request.auth.uid ||
+            isAdmin()
+          );
+        allow update: if isVerified() &&
+          isValidId(dramaId) &&
+          isValidId(episodeId) &&
+          isValidEpisode(incoming(), dramaId, episodeId) &&
+          incoming().id == existing().id &&
+          incoming().dramaId == existing().dramaId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          exists(/databases/$(database)/documents/dramas/$(dramaId)) && (
+            isAdmin() ||
+            (
+              get(/databases/$(database)/documents/dramas/$(dramaId)).data.ownerId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'synopsis', 'thumbnail', 'videoUrl', 'isLocalOnly', 'isVip', 'costCoins', 'duration', 'durationSec'
+              ])
+            )
+          );
+        allow delete: if isVerified() &&
+          isValidId(dramaId) &&
+          isValidId(episodeId) &&
+          exists(/databases/$(database)/documents/dramas/$(dramaId)) && (
+            get(/databases/$(database)/documents/dramas/$(dramaId)).data.ownerId == request.auth.uid ||
+            isAdmin()
+          );
+      }
+    }
+
+    // ===== 5. /withdrawals/{withdrawalId} (Private per user, audited by admin) =====
+    match /withdrawals/{withdrawalId} {
+      allow get: if isSignedIn() && isValidId(withdrawalId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(withdrawalId) &&
+        isValidWithdrawal(incoming(), withdrawalId) &&
+        incoming().userId == request.auth.uid &&
+        (
+          incoming().status == 'Diproses' ||
+          (isAdmin() && incoming().status == 'Berhasil Ditransfer')
+        ) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role in ['viewer', 'creator'] || isAdmin());
+      allow update: if isAdmin() &&
+        isValidId(withdrawalId) &&
+        isValidWithdrawal(incoming(), withdrawalId) &&
+        existing().status == 'Diproses' &&
+        incoming().status in ['Berhasil Ditransfer', 'Ditolak'] &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ===== 6. /platformConfig/{configId} (Owner-managed periodic update settings) =====
+    match /platformConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(configId) &&
+        isValidUpdateSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(configId) &&
+        isValidUpdateSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'autoUpdateEnabled', 'frequency', 'preferredTime', 'preferredDay',
+          'channel', 'rolloutPercent', 'requireForceUpdate', 'notifyUsers',
+          'activeVersion', 'lastCheckedAt', 'nextScheduledAt', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // ===== 7. /appReleases/{releaseId} (Owner-managed release history & schedule) =====
+    match /appReleases/{releaseId} {
+      allow get: if isSignedIn() && isValidId(releaseId);
+      allow list: if isSignedIn() && (
+        existing().status in ['Aktif', 'Diarsipkan'] || isAdmin()
+      );
+      allow create: if isAdmin() &&
+        isValidId(releaseId) &&
+        isValidAppRelease(incoming(), releaseId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(releaseId) &&
+        isValidAppRelease(incoming(), releaseId) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'releasedAt', 'rolloutPercent', 'mandatory', 'title', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(releaseId) && existing().status == 'Terjadwal';
+    }
+
+    // ===== 8. /paymentConfig/{configId} (Owner-managed SeaBank & gateway settings) =====
+    match /paymentConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(configId) &&
+        isValidPaymentConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(configId) &&
+        isValidPaymentConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeGateway', 'settlementBank', 'settlementAccountNumber', 'settlementAccountName',
+          'enabledEWallets', 'qrisImageUrl', 'confirmationWhatsapp',
+          'playBillingEnabled', 'midtransEnabled', 'xenditEnabled', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // ===== 9. /paymentOrders/{orderId} (Buyer top-up orders; owner verifies & releases coins) =====
+    match /paymentOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(orderId) &&
+        isValidPaymentOrder(incoming(), orderId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().userEmail == request.auth.token.email &&
+        incoming().status == 'Menunggu Pembayaran' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(orderId) &&
+        isValidPaymentOrder(incoming(), orderId) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().userEmail == existing().userEmail &&
+        incoming().packageId == existing().packageId &&
+        incoming().amountRp == existing().amountRp &&
+        incoming().coins == existing().coins &&
+        incoming().bonusCoins == existing().bonusCoins &&
+        incoming().totalPayRp == existing().totalPayRp &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            existing().status in ['Menunggu Pembayaran', 'Menunggu Verifikasi'] &&
+            incoming().status in ['Berhasil Dibayar', 'Ditolak', 'Kedaluwarsa'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'externalOrderId', 'updatedAt'])
+          ) ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status == 'Menunggu Pembayaran' &&
+            incoming().status == 'Menunggu Verifikasi' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'proofReference', 'paymentMethodLabel', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ===== 10. /userMissions/{userId} (Viewer mission progress persisted to cloud) =====
+    match /userMissions/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserMissions(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserMissions(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['watchedCount', 'claimedMissionIds', 'completedMissionIds', 'lastCheckInDate', 'updatedAt']);
+      allow delete: if isAdmin();
+    }
+
+    // ===== 11. /creatorTips/{tipId} (Viewer-to-creator tip ledger) =====
+    match /creatorTips/{tipId} {
+      allow get: if isSignedIn() && isValidId(tipId) && (
+        existing().fromUserId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().fromUserId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(tipId) &&
+        isValidCreatorTip(incoming(), tipId) &&
+        incoming().fromUserId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // ===== 12. /creatorRoyalties/{dramaId} (Per-drama creator royalty & tip summary) =====
+    match /creatorRoyalties/{dramaId} {
+      allow get, list: if isSignedIn();
+      allow create: if isVerified() &&
+        isValidId(dramaId) &&
+        isValidCreatorRoyalty(incoming(), dramaId) &&
+        (incoming().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(dramaId) &&
+        isValidCreatorRoyalty(incoming(), dramaId) &&
+        incoming().dramaId == existing().dramaId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['dramaTitle', 'episodesUnlocked', 'totalViews', 'tipsEarnedRp', 'updatedAt'])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['tipsEarnedRp', 'updatedAt']) &&
+            incoming().tipsEarnedRp > existing().tipsEarnedRp &&
+            incoming().tipsEarnedRp <= existing().tipsEarnedRp + 10000000
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // ===== 13. /operatingCashEntries/{entryId} (Admin-only real SeaBank capital & expense ledger) =====
+    match /operatingCashEntries/{entryId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(entryId) &&
+        isValidOperatingCashEntry(incoming(), entryId) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+  }
+}
